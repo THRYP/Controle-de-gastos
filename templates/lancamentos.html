@@ -86,6 +86,7 @@
           <a href="{{ url_for('editar', id=l.id) }}" class="link-acao">Editar</a>
           <form method="post" action="{{ url_for('excluir', id=l.id) }}"
                 onsubmit="return confirm('Excluir este lançamento?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="link-perigo">Excluir</button>
           </form>
         </td>
@@ -105,9 +106,13 @@
     btn.addEventListener("click", async () => {
       const url = btn.dataset.url;
       const tr = btn.closest("tr");
+      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
       const resp = await fetch(url, {
         method: "POST",
-        headers: { "X-Requested-With": "fetch" },
+        headers: {
+          "X-Requested-With": "fetch",
+          "X-CSRF-Token": csrfToken,
+        },
       });
       if (!resp.ok) return;
       const dados = await resp.json();

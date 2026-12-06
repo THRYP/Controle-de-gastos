@@ -11,7 +11,7 @@
       <h1>Organize seus gastos, cartões e metas em um só lugar.</h1>
       <p class="auth-subtitulo">
         Aplicação web em versão de teste desenvolvida para o Projeto de Extensão I.
-        Conecte-se com sua conta Google para abrir seu painel individual,
+        Entre com seu e-mail e senha para abrir seu painel individual,
         registrar novos lançamentos e acompanhar sua evolução com privacidade.
       </p>
 
@@ -44,8 +44,30 @@
       <div class="auth-cabecalho">
         <div class="auth-icone-cadeado" aria-hidden="true">✨</div>
         <h2>Entrar na sua conta</h2>
-        <p>Acesse suas tabelas individuais usando seu Gmail com segurança.</p>
+        <p>Acesse suas tabelas individuais com seu e-mail e senha.</p>
       </div>
+
+      {% for e in erros %}
+        <p class="erro">{{ e }}</p>
+      {% endfor %}
+
+      <form method="post" action="{{ url_for('login') }}" class="formulario auth-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>E-mail
+          <input type="email" name="email" value="{{ email_preenchido }}" placeholder="Digite seu e-mail" required autocomplete="username">
+        </label>
+        <label>Senha
+          <input type="password" name="senha" placeholder="Digite sua senha" required autocomplete="current-password">
+        </label>
+        <button type="submit" class="botao">Entrar</button>
+      </form>
+
+      <p class="auth-alternar">
+        Ainda não tem conta? <a href="{{ url_for('cadastro') }}">Criar conta gratuita</a>
+      </p>
+
+      {% if google_oauth_configurado %}
+      <div class="auth-divisor"><span>ou continue com</span></div>
 
       <a href="{{ url_for('auth_google') }}" class="btn-google">
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
@@ -56,6 +78,7 @@
         </svg>
         Entrar com Google (Gmail)
       </a>
+      {% endif %}
 
       <div class="auth-divisor"><span>Área administrativa separada</span></div>
 

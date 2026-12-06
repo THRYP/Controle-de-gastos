@@ -62,6 +62,7 @@
 <!-- Botão marcar fatura como paga/aberta -->
 <div style="margin: 0 0 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
   <form method="post" action="{{ url_for('cartao_fatura_pagar') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="mes" value="{{ mes }}">
     <input type="hidden" name="banco" value="{{ banco_filtro }}">
     {% if fatura_mes_paga %}
@@ -130,6 +131,7 @@
               </td>
               <td class="acoes">
                 <form method="post" action="{{ url_for('cartao_parcela', id=item.id) }}">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   {% if item.paga %}
                     <input type="hidden" name="acao" value="desfazer">
                     <button type="submit" class="link-acao">Desfazer</button>
@@ -189,6 +191,7 @@
               <a href="{{ url_for('cartao_editar', id=c.id) }}" class="link-acao">Editar</a>
               <form method="post" action="{{ url_for('cartao_excluir', id=c.id) }}"
                     onsubmit="return confirm('Excluir esta compra no cartão?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="link-perigo">Excluir</button>
               </form>
             </td>

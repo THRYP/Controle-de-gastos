@@ -7,6 +7,7 @@
 {% endfor %}
 
 <form method="post" class="formulario">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label>Nome da meta
     <input type="text" name="nome" value="{{ dados.nome }}">
   </label>

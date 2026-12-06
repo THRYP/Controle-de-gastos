@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block titulo %}Controle de Gastos{% endblock %}</title>
   <script>
     (function () {
@@ -48,6 +49,7 @@
         {% endif %}
       </div>
       <form method="post" action="{{ url_for('logout') }}" class="form-logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="btn-tema btn-sair">Sair</button>
       </form>
       {% endif %}
@@ -70,7 +72,9 @@
     {% block conteudo %}{% endblock %}
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js"
+          integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0"
+          crossorigin="anonymous"></script>
   <script src="{{ url_for('static', filename='graficos.js') }}"></script>
   <script>
     (function () {

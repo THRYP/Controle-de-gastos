@@ -40,196 +40,307 @@
   </div>
 </section>
 
-<section class="grade-graficos">
-  <div class="painel">
+<!-- Barra de setores em abas interativas -->
+<div class="resumo-abas" role="tablist" aria-label="Setores do Resumo Geral">
+  <button type="button" class="resumo-aba-btn ativo" role="tab" id="btn-aba-graficos"
+          aria-selected="true" aria-controls="aba-graficos" data-aba="graficos">
+    <span aria-hidden="true">📊</span>
+    <span>Gráficos</span>
+  </button>
+  <button type="button" class="resumo-aba-btn" role="tab" id="btn-aba-balanco"
+          aria-selected="false" aria-controls="aba-balanco" data-aba="balanco">
+    <span aria-hidden="true">📋</span>
+    <span>Balanço Mensal</span>
+  </button>
+  <button type="button" class="resumo-aba-btn" role="tab" id="btn-aba-movimentacoes"
+          aria-selected="false" aria-controls="aba-movimentacoes" data-aba="movimentacoes">
+    <span aria-hidden="true">💸</span>
+    <span>Movimentações</span>
+    <span class="aba-contador">{{ movimentacoes_mes | length }}</span>
+  </button>
+  <button type="button" class="resumo-aba-btn" role="tab" id="btn-aba-previsao"
+          aria-selected="false" aria-controls="aba-previsao" data-aba="previsao">
+    <span aria-hidden="true">📈</span>
+    <span>Previsão</span>
+  </button>
+  <button type="button" class="resumo-aba-btn" role="tab" id="btn-aba-metas"
+          aria-selected="false" aria-controls="aba-metas" data-aba="metas">
+    <span aria-hidden="true">🎯</span>
+    <span>Metas</span>
+    <span class="aba-contador">{{ total_metas_qtd }}</span>
+  </button>
+</div>
+
+<!-- SETOR 1: Gráficos -->
+<div class="resumo-aba-painel" id="aba-graficos" role="tabpanel" aria-labelledby="btn-aba-graficos">
+  <section class="grade-graficos">
+    <div class="painel">
+      <div class="painel-cabecalho">
+        <div>
+          <h2>Tempo e Evolução Patrimonial</h2>
+          <span class="dica-zoom">Passe o mouse para ampliar o mês</span>
+        </div>
+        <div class="periodo-botoes">
+          <button type="button" class="periodo-btn ativo" data-periodo="6">6 meses</button>
+          <button type="button" class="periodo-btn" data-periodo="12">12 meses</button>
+          <button type="button" class="periodo-btn" data-periodo="0">Tudo</button>
+        </div>
+      </div>
+      <div class="grafico-box">
+        <canvas id="grafico-evolucao"></canvas>
+      </div>
+      <p class="leitura-hover" id="leitura-evolucao">Passe o mouse sobre os meses para dar zoom nos detalhes.</p>
+    </div>
+
+    <div class="painel">
+      <div class="painel-cabecalho">
+        <div>
+          <h2>Gastos no Cartão ({{ hoje_mes | mes_br }})</h2>
+          <span class="dica-zoom" id="fatura-filtrada-texto">Total no cartão: {{ fatura_mes | brl }}</span>
+        </div>
+        <div class="botoes">
+          {% if categorias_cartao_mes %}
+            <select id="filtro-cat-resumo" class="select-compacto" aria-label="Filtrar gastos do cartão por categoria">
+              <option value="">Todas as categorias</option>
+              {% for cat in categorias_cartao_mes %}
+                <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+          {% endif %}
+          <a href="{{ url_for('cartao', mes=hoje_mes) }}" class="link-acao">Ver cartão</a>
+        </div>
+      </div>
+      {% if por_categoria_cartao %}
+        <div class="grafico-rosca-box">
+          <canvas id="grafico-resumo-cartao"></canvas>
+        </div>
+        <p class="leitura-hover" id="leitura-resumo-cartao">Passe o mouse sobre uma fatia para dar zoom.</p>
+      {% else %}
+        <p class="vazio">Sem gastos no cartão neste mês.</p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<!-- SETOR 2: Balanço Mensal (sem linhas duplicadas, organizado por grupos) -->
+<div class="resumo-aba-painel" id="aba-balanco" role="tabpanel" aria-labelledby="btn-aba-balanco" hidden>
+  <section class="painel">
     <div class="painel-cabecalho">
       <div>
-        <h2>Tempo e Evolução Patrimonial</h2>
-        <span class="dica-zoom">Passe o mouse para ampliar o mês</span>
+        <h2>Balanço Mensal — {{ hoje_mes | mes_br }}</h2>
+        <span class="dica-zoom">Visão organizada do que entrou, saiu na conta, fatura do cartão e fechamento do mês</span>
       </div>
-      <div class="periodo-botoes">
-        <button type="button" class="periodo-btn ativo" data-periodo="6">6 meses</button>
-        <button type="button" class="periodo-btn" data-periodo="12">12 meses</button>
-        <button type="button" class="periodo-btn" data-periodo="0">Tudo</button>
-      </div>
-    </div>
-    <div class="grafico-box">
-      <canvas id="grafico-evolucao"></canvas>
-    </div>
-    <p class="leitura-hover" id="leitura-evolucao">Passe o mouse sobre os meses para dar zoom nos detalhes.</p>
-  </div>
-
-  <div class="painel">
-    <div class="painel-cabecalho">
-      <div>
-        <h2>Gastos no Cartão ({{ hoje_mes | mes_br }})</h2>
-        <span class="dica-zoom" id="fatura-filtrada-texto">Total no cartão: {{ fatura_mes | brl }}</span>
-      </div>
-      <div class="botoes">
-        {% if categorias_cartao_mes %}
-          <select id="filtro-cat-resumo" class="select-compacto" aria-label="Filtrar gastos do cartão por categoria">
-            <option value="">Todas as categorias</option>
-            {% for cat in categorias_cartao_mes %}
-              <option value="{{ cat }}">{{ cat }}</option>
-            {% endfor %}
-          </select>
-        {% endif %}
-        <a href="{{ url_for('cartao', mes=hoje_mes) }}" class="link-acao">Ver cartão</a>
+      <div class="sub-abas" role="group" aria-label="Filtrar indicadores do balanço">
+        <button type="button" class="sub-aba-btn ativo" data-balanco-filtro="todos">Todos</button>
+        <button type="button" class="sub-aba-btn" data-balanco-filtro="receitas">Receitas</button>
+        <button type="button" class="sub-aba-btn" data-balanco-filtro="conta">Conta</button>
+        <button type="button" class="sub-aba-btn" data-balanco-filtro="cartao">Cartão</button>
+        <button type="button" class="sub-aba-btn" data-balanco-filtro="fechamento">Fechamento</button>
       </div>
     </div>
-    {% if por_categoria_cartao %}
-      <div class="grafico-rosca-box">
-        <canvas id="grafico-resumo-cartao"></canvas>
-      </div>
-      <p class="leitura-hover" id="leitura-resumo-cartao">Passe o mouse sobre uma fatia para dar zoom.</p>
-    {% else %}
-      <p class="vazio">Sem gastos no cartão neste mês.</p>
-    {% endif %}
-  </div>
-</section>
 
-<section class="painel">
-  <div class="painel-cabecalho">
-    <div>
-      <h2>Tabela de Gasto Mensal — {{ hoje_mes | mes_br }}</h2>
-      <span class="dica-zoom">Resumo do que entrou, quanto gastou e quanto sobra ou falta neste mês</span>
-    </div>
-  </div>
-
-  <div class="tabela-scroll" style="margin-bottom: 18px;">
-    <table>
-      <thead>
-        <tr>
-          <th>Indicador mensal</th>
-          <th>Detalhe</th>
-          <th>Valor</th>
-          <th>Situação</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><strong>Quanto você tem guardado</strong></td>
-          <td>Caixa acumulado + valor nas metas</td>
-          <td class="{{ 'entrada' if total_guardado >= 0 else 'saida' }}">{{ total_guardado | brl }}</td>
-          <td><span class="badge badge-categoria">Reserva total</span></td>
-        </tr>
-        <tr>
-          <td><strong>Quanto entrou no mês</strong></td>
-          <td>Entradas registradas em {{ hoje_mes | mes_br }}</td>
-          <td class="entrada">+{{ entradas_mes | brl }}</td>
-          <td><span class="badge badge-paga">Receitas</span></td>
-        </tr>
-        <tr>
-          <td><strong>Quanto gastou na conta</strong></td>
-          <td>Saídas pagas à vista / Pix / débito</td>
-          <td class="saida">-{{ saidas_mes | brl }}</td>
-          <td><span class="badge badge-aberta">Conta</span></td>
-        </tr>
-        <tr>
-          <td><strong>Quanto gastou no cartão</strong></td>
-          <td>Parcelas e compras na fatura de {{ hoje_mes | mes_br }}</td>
-          <td class="saida">-{{ fatura_mes | brl }}</td>
-          <td><span class="badge badge-aberta">Cartão</span></td>
-        </tr>
-        <tr class="linha-destaque">
-          <td>Total gasto em {{ hoje_mes | mes_br }}</td>
-          <td>Conta + Cartão no mês</td>
-          <td class="saida">-{{ total_gasto_mes | brl }}</td>
-          <td><span class="badge badge-vencida">Total de gastos</span></td>
-        </tr>
-        <tr class="linha-destaque">
-          <td>Quanto gastou na conta (pago)</td>
-          <td>Saídas já marcadas como pagas</td>
-          <td class="entrada">{{ saidas_pagas_mes | brl }}</td>
-          <td><span class="badge badge-paga">Pago</span></td>
-        </tr>
-        <tr>
-          <td>Quanto gastou na conta (pendente)</td>
-          <td>Saídas ainda pendentes de pagamento</td>
-          <td class="{{ 'saida' if saidas_pendentes_mes > 0 else 'neutro' }}">{{ saidas_pendentes_mes | brl }}</td>
-          <td><span class="badge badge-aberta">Pendente</span></td>
-        </tr>
-        <tr>
-          <td><strong>Fatura do cartão em {{ hoje_mes | mes_br }}</strong></td>
-          <td>Total de parcelas neste mês no cartão</td>
-          <td class="saida">-{{ fatura_mes | brl }}</td>
-          <td>
-            {% if fatura_paga %}
-              <span class="badge badge-paga">Fatura paga ✓</span>
-            {% else %}
-              <span class="badge badge-aberta">Fatura em aberto</span>
-            {% endif %}
-          </td>
-        </tr>
-        <tr class="linha-destaque">
-          <td>Total gasto em {{ hoje_mes | mes_br }}</td>
-          <td>Conta + Cartão no mês</td>
-          <td class="saida">-{{ total_gasto_mes | brl }}</td>
-          <td><span class="badge badge-vencida">Total de gastos</span></td>
-        </tr>
-        <tr class="linha-destaque">
-          <td>Saldo do mês (Sobra ou Falta)</td>
-          <td>Entradas do mês menos total gasto no mês</td>
-          <td class="{{ 'entrada' if sobra_falta_mes >= 0 else 'saida' }}">{{ sobra_falta_mes | brl }}</td>
-          <td>
-            {% if sobra_falta_mes >= 0 %}
-              <span class="badge badge-paga">Sobra no mês</span>
-            {% else %}
-              <span class="badge badge-vencida">Falta no mês</span>
-            {% endif %}
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </div>
-
-  <div class="painel-cabecalho">
-    <div>
-      <h2>Movimentações efetuadas em {{ hoje_mes | mes_br }} ({{ movimentacoes_mes | length }})</h2>
-      <span class="dica-zoom">Você pode alterar a categoria de qualquer item diretamente na tabela</span>
-    </div>
-    <select id="filtro-mov-cat" class="select-compacto" aria-label="Filtrar tabela mensal por categoria">
-      <option value="">Todas as categorias</option>
-    </select>
-  </div>
-
-  {% if movimentacoes_mes %}
     <div class="tabela-scroll">
-      <table id="tabela-mov-mes">
+      <table id="tabela-balanco-mes">
         <thead>
           <tr>
-            <th>Data</th>
-            <th>Origem</th>
-            <th>Descrição</th>
-            <th>Categoria (editável)</th>
+            <th>Indicador mensal</th>
+            <th>Detalhe</th>
             <th>Valor</th>
+            <th>Situação</th>
           </tr>
         </thead>
         <tbody>
-          {% for mov in movimentacoes_mes %}
-          <tr data-categoria="{{ mov.categoria }}" data-origem="{{ mov.origem }}" data-id="{{ mov.id }}">
-            <td>{{ mov.data | data_br }}</td>
-            <td><span class="badge badge-categoria">{{ mov.origem_label }}</span></td>
-            <td>{{ mov.descricao }}</td>
-            <td>
-              <button type="button"
-                      class="cat-pill-btn"
-                      data-url="{{ url_for('atualizar_categoria', origem=mov.origem, id=mov.id) }}"
-                      data-categoria="{{ mov.categoria }}">
-                <span class="cat-pill-texto">{{ mov.categoria }}</span>
-                <span class="cat-pill-seta">▾</span>
-              </button>
-            </td>
-            <td class="{{ mov.tipo }}">{{ '+' if mov.tipo == 'entrada' else '-' }}{{ mov.valor | brl }}</td>
+          <tr data-grupo="receitas">
+            <td><strong>Quanto você tem guardado</strong></td>
+            <td>Caixa acumulado + valor nas metas</td>
+            <td class="{{ 'entrada' if total_guardado >= 0 else 'saida' }}">{{ total_guardado | brl }}</td>
+            <td><span class="badge badge-categoria">Reserva total</span></td>
           </tr>
-          {% endfor %}
+          <tr data-grupo="receitas">
+            <td><strong>Entradas no mês</strong></td>
+            <td>Receitas registradas em {{ hoje_mes | mes_br }}</td>
+            <td class="entrada">+{{ entradas_mes | brl }}</td>
+            <td><span class="badge badge-paga">Receitas</span></td>
+          </tr>
+          <tr data-grupo="conta">
+            <td><strong>Gastos na conta (pagos)</strong></td>
+            <td>Saídas à vista / Pix / débito já marcadas como pagas</td>
+            <td class="saida">-{{ saidas_pagas_mes | brl }}</td>
+            <td><span class="badge badge-paga">Pago</span></td>
+          </tr>
+          <tr data-grupo="conta">
+            <td><strong>Gastos na conta (pendentes)</strong></td>
+            <td>Saídas na conta ainda aguardando pagamento</td>
+            <td class="{{ 'saida' if saidas_pendentes_mes > 0 else 'neutro' }}">{{ ('-' if saidas_pendentes_mes > 0 else '') ~ (saidas_pendentes_mes | brl) }}</td>
+            <td><span class="badge badge-aberta">Pendente</span></td>
+          </tr>
+          <tr data-grupo="cartao">
+            <td><strong>Fatura do cartão em {{ hoje_mes | mes_br }}</strong></td>
+            <td>Parcelas e compras na fatura deste mês</td>
+            <td class="saida">-{{ fatura_mes | brl }}</td>
+            <td>
+              {% if fatura_paga %}
+                <span class="badge badge-paga">Fatura paga ✓</span>
+              {% else %}
+                <span class="badge badge-aberta">Fatura em aberto</span>
+              {% endif %}
+            </td>
+          </tr>
+          <tr class="linha-destaque" data-grupo="fechamento">
+            <td>Total gasto em {{ hoje_mes | mes_br }}</td>
+            <td>Conta ({{ saidas_mes | brl }}) + Cartão ({{ fatura_mes | brl }})</td>
+            <td class="saida">-{{ total_gasto_mes | brl }}</td>
+            <td><span class="badge badge-vencida">Total de gastos</span></td>
+          </tr>
+          <tr class="linha-destaque" data-grupo="fechamento">
+            <td>Saldo do mês (Sobra ou Falta)</td>
+            <td>Entradas do mês menos total gasto no mês</td>
+            <td class="{{ 'entrada' if sobra_falta_mes >= 0 else 'saida' }}">{{ sobra_falta_mes | brl }}</td>
+            <td>
+              {% if sobra_falta_mes >= 0 %}
+                <span class="badge badge-paga">Sobra no mês</span>
+              {% else %}
+                <span class="badge badge-vencida">Falta no mês</span>
+              {% endif %}
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>
-  {% else %}
-    <p class="vazio">Nenhuma movimentação registrada em {{ hoje_mes | mes_br }}.</p>
-  {% endif %}
-</section>
+  </section>
+</div>
+
+<!-- SETOR 3: Movimentações -->
+<div class="resumo-aba-painel" id="aba-movimentacoes" role="tabpanel" aria-labelledby="btn-aba-movimentacoes" hidden>
+  <section class="painel">
+    <div class="painel-cabecalho">
+      <div>
+        <h2>Movimentações em {{ hoje_mes | mes_br }} (<span id="mov-contador-visivel">{{ movimentacoes_mes | length }}</span>)</h2>
+        <span class="dica-zoom">Filtre por origem ou categoria e clique na categoria para editar na hora</span>
+      </div>
+      <div class="botoes">
+        <div class="sub-abas" role="group" aria-label="Filtrar movimentações por origem">
+          <button type="button" class="sub-aba-btn ativo" data-origem-filtro="">Todas</button>
+          <button type="button" class="sub-aba-btn" data-origem-filtro="conta">Conta</button>
+          <button type="button" class="sub-aba-btn" data-origem-filtro="cartao">Cartão</button>
+        </div>
+        <select id="filtro-mov-cat" class="select-compacto" aria-label="Filtrar tabela mensal por categoria">
+          <option value="">Todas as categorias</option>
+        </select>
+      </div>
+    </div>
+
+    {% if movimentacoes_mes %}
+      <div class="tabela-scroll">
+        <table id="tabela-mov-mes">
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Origem</th>
+              <th>Descrição</th>
+              <th>Categoria (editável)</th>
+              <th>Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for mov in movimentacoes_mes %}
+            <tr data-categoria="{{ mov.categoria }}" data-origem="{{ mov.origem }}" data-id="{{ mov.id }}">
+              <td>{{ mov.data | data_br }}</td>
+              <td><span class="badge badge-categoria">{{ mov.origem_label }}</span></td>
+              <td>{{ mov.descricao }}</td>
+              <td>
+                <button type="button"
+                        class="cat-pill-btn"
+                        data-url="{{ url_for('atualizar_categoria', origem=mov.origem, id=mov.id) }}"
+                        data-categoria="{{ mov.categoria }}">
+                  <span class="cat-pill-texto">{{ mov.categoria }}</span>
+                  <span class="cat-pill-seta">▾</span>
+                </button>
+              </td>
+              <td class="{{ mov.tipo }}">{{ '+' if mov.tipo == 'entrada' else '-' }}{{ mov.valor | brl }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="vazio" id="mov-vazio-filtro" hidden>Nenhuma movimentação encontrada para o filtro selecionado.</p>
+    {% else %}
+      <p class="vazio">Nenhuma movimentação registrada em {{ hoje_mes | mes_br }}.</p>
+    {% endif %}
+  </section>
+</div>
+
+<!-- SETOR 4: Previsão -->
+<div class="resumo-aba-painel" id="aba-previsao" role="tabpanel" aria-labelledby="btn-aba-previsao" hidden>
+  <section class="painel painel-previsao">
+    <div class="painel-cabecalho">
+      <div>
+        <h2>📊 Previsão e Especulação de Gastos</h2>
+        <span class="dica-zoom">Baseado no mês anterior e na projeção do mês atual</span>
+      </div>
+      <span class="previsao-tendencia previsao-{{ previsao.tendencia }}">
+        {% if previsao.tendencia == 'alta' %}📈 Tendência de alta{% elif previsao.tendencia == 'queda' %}📉 Tendência de queda{% else %}➡️ Estável{% endif %}
+        {% if previsao.variacao_pct != 0 %} ({{ '+' if previsao.variacao_pct > 0 else '' }}{{ previsao.variacao_pct }}%){% endif %}
+      </span>
+    </div>
+
+    <div class="grade-previsao">
+      <div class="previsao-card">
+        <span class="previsao-label">Mês anterior ({{ previsao.mes_anterior | mes_br }})</span>
+        <strong class="previsao-valor saida">{{ previsao.total_anterior | brl }}</strong>
+        <small>Total gasto no mês passado</small>
+      </div>
+      <div class="previsao-card">
+        <span class="previsao-label">Mês atual ({{ hoje_mes | mes_br }}) — até agora</span>
+        <strong class="previsao-valor saida">{{ previsao.total_atual | brl }}</strong>
+        <small>Conta + Cartão registrados</small>
+      </div>
+      <div class="previsao-card destaque">
+        <span class="previsao-label">Projeção para fechar {{ hoje_mes | mes_br }}</span>
+        <strong class="previsao-valor saida">{{ previsao.projecao_mes_atual | brl }}</strong>
+        <small>Extrapolado pelo ritmo de gastos diários</small>
+      </div>
+      <div class="previsao-card destaque-forte">
+        <span class="previsao-label">Estimativa para {{ previsao.proximo_mes | mes_br }}</span>
+        <strong class="previsao-valor saida">{{ previsao.estimativa_proximo | brl }}</strong>
+        <small>Média entre mês anterior e projeção atual</small>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- SETOR 5: Metas -->
+<div class="resumo-aba-painel" id="aba-metas" role="tabpanel" aria-labelledby="btn-aba-metas" hidden>
+  <section class="painel">
+    <div class="painel-cabecalho">
+      <h2>Metas de Planejamento ({{ total_metas_qtd }})</h2>
+      <a href="{{ url_for('planejamento') }}" class="link-acao">Gerenciar metas</a>
+    </div>
+    {% if metas %}
+      <div class="grade-metas">
+        {% for m in metas %}
+        <div class="meta-card">
+          <div class="meta-topo">
+            <h3>{{ m.nome }}</h3>
+            <span class="badge {{ 'badge-paga' if m.concluida else ('badge-vencida' if m.vencida else 'badge-aberta') }}">
+              {{ m.status_prazo }}
+            </span>
+          </div>
+          <div class="barra-progresso">
+            <div class="barra-preenchimento {{ 'concluida' if m.concluida }}" style="width: {{ m.progresso }}%"></div>
+          </div>
+          <div class="meta-valores">
+            <span>{{ m.valor_atual | brl }} de {{ m.valor_alvo | brl }}</span>
+            <strong>{{ m.progresso }}%</strong>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="vazio">Nenhuma meta criada ainda. <a href="{{ url_for('planejamento') }}">Crie sua primeira meta</a>.</p>
+    {% endif %}
+  </section>
+</div>
 
 <div id="cat-popover" class="cat-popover" role="dialog" aria-label="Escolher categoria">
   <div class="cat-popover-titulo">
@@ -244,77 +355,81 @@
 </div>
 
 <div id="toast-cat" class="toast-flutuante" aria-live="polite"></div>
-
-<!-- Seção de Previsão / Especulação -->
-<section class="painel painel-previsao">
-  <div class="painel-cabecalho">
-    <div>
-      <h2>📊 Previsão e Especulação de Gastos</h2>
-      <span class="dica-zoom">Baseado no mês anterior e na projeção do mês atual</span>
-    </div>
-    <span class="previsao-tendencia previsao-{{ previsao.tendencia }}">
-      {% if previsao.tendencia == 'alta' %}📈 Tendência de alta{% elif previsao.tendencia == 'queda' %}📉 Tendência de queda{% else %}➡️ Estável{% endif %}
-      {% if previsao.variacao_pct != 0 %} ({{ '+' if previsao.variacao_pct > 0 else '' }}{{ previsao.variacao_pct }}%){% endif %}
-    </span>
-  </div>
-
-  <div class="grade-previsao">
-    <div class="previsao-card">
-      <span class="previsao-label">Mês anterior ({{ previsao.mes_anterior | mes_br }})</span>
-      <strong class="previsao-valor saida">{{ previsao.total_anterior | brl }}</strong>
-      <small>Total gasto no mês passado</small>
-    </div>
-    <div class="previsao-card">
-      <span class="previsao-label">Mês atual ({{ hoje_mes | mes_br }}) — até agora</span>
-      <strong class="previsao-valor saida">{{ previsao.total_atual | brl }}</strong>
-      <small>Conta + Cartão registrados</small>
-    </div>
-    <div class="previsao-card destaque">
-      <span class="previsao-label">Projeção para fechar {{ hoje_mes | mes_br }}</span>
-      <strong class="previsao-valor saida">{{ previsao.projecao_mes_atual | brl }}</strong>
-      <small>Extrapolado pelo ritmo de gastos diários</small>
-    </div>
-    <div class="previsao-card destaque-forte">
-      <span class="previsao-label">Estimativa para {{ previsao.proximo_mes | mes_br }}</span>
-      <strong class="previsao-valor saida">{{ previsao.estimativa_proximo | brl }}</strong>
-      <small>Média entre mês anterior e projeção atual</small>
-    </div>
-  </div>
-</section>
-
-<section class="painel">
-  <div class="painel-cabecalho">
-    <h2>Metas de Planejamento ({{ total_metas_qtd }})</h2>
-    <a href="{{ url_for('planejamento') }}" class="link-acao">Gerenciar metas</a>
-  </div>
-  {% if metas %}
-    <div class="grade-metas">
-      {% for m in metas %}
-      <div class="meta-card">
-        <div class="meta-topo">
-          <h3>{{ m.nome }}</h3>
-          <span class="badge {{ 'badge-paga' if m.concluida else ('badge-vencida' if m.vencida else 'badge-aberta') }}">
-            {{ m.status_prazo }}
-          </span>
-        </div>
-        <div class="barra-progresso">
-          <div class="barra-preenchimento {{ 'concluida' if m.concluida }}" style="width: {{ m.progresso }}%"></div>
-        </div>
-        <div class="meta-valores">
-          <span>{{ m.valor_atual | brl }} de {{ m.valor_alvo | brl }}</span>
-          <strong>{{ m.progresso }}%</strong>
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-  {% else %}
-    <p class="vazio">Nenhuma meta criada ainda. <a href="{{ url_for('planejamento') }}">Crie sua primeira meta</a>.</p>
-  {% endif %}
-</section>
 {% endblock %}
 
 {% block scripts %}
 <script>
+  // --- Navegação por abas interativas (setores) ---
+  (function () {
+    const botoesAba = Array.from(document.querySelectorAll(".resumo-aba-btn"));
+    const paineisAba = Array.from(document.querySelectorAll(".resumo-aba-painel"));
+    const CHAVE_ABA = "resumo_aba_ativa";
+
+    function ativarAba(nome, salvar = true) {
+      const existe = botoesAba.some((b) => b.dataset.aba === nome);
+      const alvo = existe ? nome : "graficos";
+
+      botoesAba.forEach((btn) => {
+        const ativo = btn.dataset.aba === alvo;
+        btn.classList.toggle("ativo", ativo);
+        btn.setAttribute("aria-selected", ativo ? "true" : "false");
+        btn.setAttribute("tabindex", ativo ? "0" : "-1");
+      });
+
+      paineisAba.forEach((painel) => {
+        painel.hidden = painel.id !== "aba-" + alvo;
+      });
+
+      if (salvar) {
+        try { sessionStorage.setItem(CHAVE_ABA, alvo); } catch (_) {}
+      }
+
+      if (alvo === "graficos" && Array.isArray(window.__graficosRegistrados)) {
+        requestAnimationFrame(() => {
+          window.__graficosRegistrados.forEach((c) => {
+            if (c && typeof c.resize === "function") c.resize();
+          });
+        });
+      }
+    }
+
+    botoesAba.forEach((btn, idx) => {
+      btn.addEventListener("click", () => ativarAba(btn.dataset.aba));
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          const dir = e.key === "ArrowRight" ? 1 : -1;
+          const prox = (idx + dir + botoesAba.length) % botoesAba.length;
+          botoesAba[prox].focus();
+          ativarAba(botoesAba[prox].dataset.aba);
+        }
+      });
+    });
+
+    const hashAba = (window.location.hash || "").replace("#", "");
+    let inicial = hashAba;
+    if (!inicial) {
+      try { inicial = sessionStorage.getItem(CHAVE_ABA) || "graficos"; } catch (_) { inicial = "graficos"; }
+    }
+    ativarAba(inicial, false);
+  })();
+
+  // --- Filtro por setor dentro do Balanço Mensal ---
+  (function () {
+    const botoesBalanco = Array.from(document.querySelectorAll("[data-balanco-filtro]"));
+    const linhasBalanco = Array.from(document.querySelectorAll("#tabela-balanco-mes tbody tr"));
+
+    botoesBalanco.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const grupo = btn.dataset.balancoFiltro;
+        botoesBalanco.forEach((b) => b.classList.toggle("ativo", b === btn));
+        linhasBalanco.forEach((tr) => {
+          tr.style.display = (grupo === "todos" || tr.dataset.grupo === grupo) ? "" : "none";
+        });
+      });
+    });
+  })();
+
   const serieEvolucao = {{ serie_evolucao | tojson }};
   criarGraficoEvolucao("grafico-evolucao", serieEvolucao, "leitura-evolucao");
 
@@ -387,6 +502,10 @@
 
   const tabelaMov = document.getElementById("tabela-mov-mes");
   const filtroMov = document.getElementById("filtro-mov-cat");
+  const botoesOrigemMov = Array.from(document.querySelectorAll("[data-origem-filtro]"));
+  const movContadorVisivel = document.getElementById("mov-contador-visivel");
+  const movVazioFiltro = document.getElementById("mov-vazio-filtro");
+  let origemMovAtiva = "";
 
   function sincronizarFiltroTabela() {
     if (!tabelaMov || !filtroMov) return;
@@ -401,14 +520,30 @@
       if (c === atual) opt.selected = true;
       filtroMov.appendChild(opt);
     });
+
+    let visiveis = 0;
     linhas.forEach((tr) => {
-      tr.style.display = !filtroMov.value || tr.dataset.categoria === filtroMov.value ? "" : "none";
+      const matchCat = !filtroMov.value || tr.dataset.categoria === filtroMov.value;
+      const matchOrigem = !origemMovAtiva || tr.dataset.origem === origemMovAtiva;
+      const mostrar = matchCat && matchOrigem;
+      tr.style.display = mostrar ? "" : "none";
+      if (mostrar) visiveis += 1;
     });
+
+    if (movContadorVisivel) movContadorVisivel.textContent = String(visiveis);
+    if (movVazioFiltro) movVazioFiltro.hidden = visiveis > 0;
   }
 
   if (tabelaMov && filtroMov) {
     sincronizarFiltroTabela();
     filtroMov.addEventListener("change", sincronizarFiltroTabela);
+    botoesOrigemMov.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        origemMovAtiva = btn.dataset.origemFiltro || "";
+        botoesOrigemMov.forEach((b) => b.classList.toggle("ativo", b === btn));
+        sincronizarFiltroTabela();
+      });
+    });
   }
 
   // Tabela visual de escolha rápida de categoria (popover)
@@ -524,11 +659,13 @@
     const corpo = new URLSearchParams();
     corpo.append("categoria", novaCat);
 
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
     const resp = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         "X-Requested-With": "fetch",
+        "X-CSRF-Token": csrfToken,
       },
       body: corpo.toString(),
     });

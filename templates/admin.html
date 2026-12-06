@@ -54,6 +54,7 @@
       Cadastre a URI de redirecionamento <code>{{ google_redirect_uri_atual }}</code> no Google Cloud Console (Credenciais → ID do cliente OAuth 2.0) e salve abaixo:
     </p>
     <form method="post" action="{{ url_for('admin_config_google') }}" class="formulario">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="formulario-grade">
         <label>GOOGLE_CLIENT_ID
           <input type="text" name="google_client_id" value="{{ google_client_id_atual }}" placeholder="xxxx.apps.googleusercontent.com" required>
@@ -155,12 +156,14 @@
           <a href="{{ url_for('admin_usuario_editar', id=u.id) }}" class="link-acao">Editar</a>
           {% if u.id != usuario_atual.id %}
             <form method="post" action="{{ url_for('admin_usuario_status', id=u.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="link-acao">
                 {{ 'Bloquear' if u.ativo else 'Ativar' }}
               </button>
             </form>
             <form method="post" action="{{ url_for('admin_usuario_excluir', id=u.id) }}"
                   onsubmit="return confirm('Excluir este usuário e limpar os registros vinculados a ele?')">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button type="submit" class="link-perigo">Excluir</button>
             </form>
           {% else %}

@@ -9,6 +9,7 @@
 {% endfor %}
 
 <form method="post" class="formulario">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <div class="formulario-grade">
     <label>Nome completo
       <input type="text" name="nome" value="{{ dados.nome }}" placeholder="Ex.: Maria Silva" required>

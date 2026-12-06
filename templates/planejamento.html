@@ -29,6 +29,7 @@
       <p class="erro">{{ e }}</p>
     {% endfor %}
     <form method="post" class="formulario">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>Nome personalizado da meta
         <input type="text" name="nome" value="{{ dados.nome }}" placeholder="Ex.: Reserva de emergência, Viagem">
       </label>
@@ -104,6 +105,7 @@
         </div>
 
         <form method="post" action="{{ url_for('meta_aporte', id=m.id) }}" class="form-aporte">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="text" name="valor" inputmode="decimal" placeholder="+ Aporte (R$)">
           <button type="submit" class="botao botao-pequeno">Guardar</button>
         </form>
@@ -112,6 +114,7 @@
           <a href="{{ url_for('meta_editar', id=m.id) }}" class="link-acao">Editar</a>
           <form method="post" action="{{ url_for('meta_excluir', id=m.id) }}"
                 onsubmit="return confirm('Excluir esta meta?')">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="link-perigo">Excluir</button>
           </form>
         </div>

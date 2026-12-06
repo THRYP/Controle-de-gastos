@@ -17,8 +17,9 @@
     {% endfor %}
 
     <form method="post" action="{{ url_for('admin_login') }}" class="formulario auth-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>E-mail do Administrador
-        <input type="email" name="email" value="{{ email_preenchido }}" placeholder="admin@controledegastos.local" required autocomplete="username">
+        <input type="email" name="email" value="{{ email_preenchido }}" placeholder="Digite seu e-mail" required autocomplete="username">
       </label>
       <label>Senha
         <input type="password" name="senha" placeholder="Digite sua senha" required autocomplete="current-password">
@@ -29,7 +30,7 @@
     <div class="auth-divisor"><span>Acesso de usuário</span></div>
 
     <a href="{{ url_for('login') }}" class="btn-voltar-usuario">
-      ← Voltar para login com Google (Gmail)
+      ← Voltar para login de usuário
     </a>
   </div>
 </section>

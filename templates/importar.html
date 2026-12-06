@@ -17,6 +17,7 @@
     </p>
 
     <form method="post" enctype="multipart/form-data" class="formulario" style="border: 0; padding: 0; box-shadow: none;">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
       <!-- Dropzone com feedback visual aprimorado -->
       <label class="dropzone" id="dropzone">
@@ -101,6 +102,7 @@
               <td class="acoes">
                 <form method="post" action="{{ url_for('importar_desfazer', lote=h.lote) }}"
                       onsubmit="return confirm('Desfazer esta importação e remover os lançamentos dela?')">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button type="submit" class="link-perigo">Desfazer</button>
                 </form>
               </td>
@@ -140,6 +142,7 @@
     {% if resultado.lote %}
       <form method="post" action="{{ url_for('importar_desfazer', lote=resultado.lote) }}"
             onsubmit="return confirm('Desfazer esta importação?')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="botao botao-secundario botao-pequeno">Desfazer importação</button>
       </form>
     {% endif %}

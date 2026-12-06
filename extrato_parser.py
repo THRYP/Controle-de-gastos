@@ -1,5 +1,6 @@
 import csv
 import io
+import math
 import re
 import unicodedata
 from datetime import datetime
@@ -8,6 +9,13 @@ try:
     from pypdf import PdfReader
 except ImportError:
     PdfReader = None
+
+MAX_PDF_PAGINAS = 100
+MAX_TAMANHO_LINHA = 1000
+MAX_ITENS_EXTRATO = 2000
+ANO_MIN_EXTRATO = 1970
+ANO_MAX_EXTRATO = 2100
+VALOR_MAXIMO_EXTRATO = 1_000_000_000.0
 
 
 IGNORAR_DESCRICOES = (
@@ -147,18 +155,24 @@ def _normalizar_texto(texto):
 def _parse_data(texto):
     """Converte datas em formatos comuns (DD/MM/YYYY, YYYY-MM-DD, YYYYMMDD) para ISO."""
     s = (texto or "").strip()
-    if not s:
+    if not s or len(s) > 40:
         return None
     s = s.split(" ")[0].split("T")[0]
     for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%Y/%m/%d", "%d/%m/%y"):
         try:
-            return datetime.strptime(s, fmt).date().isoformat()
+            dt = datetime.strptime(s, fmt).date()
+            if ANO_MIN_EXTRATO <= dt.year <= ANO_MAX_EXTRATO:
+                return dt.isoformat()
+            return None
         except ValueError:
             continue
     m = re.match(r"^(\d{4})(\d{2})(\d{2})", s)
     if m:
         try:
-            return datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date().isoformat()
+            dt = datetime(int(m.group(1)), int(m.group(2)), int(m.group(3))).date()
+            if ANO_MIN_EXTRATO <= dt.year <= ANO_MAX_EXTRATO:
+                return dt.isoformat()
+            return None
         except ValueError:
             return None
     return None
@@ -215,6 +229,8 @@ def _parse_numero(texto):
         val = float(s)
     except ValueError:
         return None
+    if not math.isfinite(val) or abs(val) > VALOR_MAXIMO_EXTRATO:
+        return None
     return -val if negativo else val
 
 
@@ -261,9 +277,12 @@ def _extrair_tag_ofx(bloco, tag):
 
 
 def _parse_ofx(texto, categoria_padrao):
-    blocos = re.findall(r"<STMTTRN>(.*?)(?:</STMTTRN>|(?=<STMTTRN>)|</BANKTRANLIST>)", texto, re.IGNORECASE | re.DOTALL)
+    partes = re.split(r"<STMTTRN>", texto, flags=re.IGNORECASE)[1:]
     itens = []
-    for bloco in blocos:
+    for parte in partes:
+        if len(itens) >= MAX_ITENS_EXTRATO:
+            break
+        bloco = re.split(r"</STMTTRN>|</BANKTRANLIST>", parte, maxsplit=1, flags=re.IGNORECASE)[0][:4096]
         data_iso = _parse_data(_extrair_tag_ofx(bloco, "DTPOSTED"))
         valor = _parse_numero(_extrair_tag_ofx(bloco, "TRNAMT"))
         trntype = _extrair_tag_ofx(bloco, "TRNTYPE").upper()
@@ -369,10 +388,14 @@ def _parse_csv(texto, categoria_padrao):
             item = _montar_item(data_iso, valor, desc, cat)
             if item:
                 itens.append(item)
+                if len(itens) >= MAX_ITENS_EXTRATO:
+                    break
         return itens
 
     # Fallback para CSV sem cabeçalho: procura coluna de data e coluna numérica em cada linha
     for row in leitor:
+        if len(itens) >= MAX_ITENS_EXTRATO:
+            break
         data_iso = None
         valor = None
         textos = []
@@ -416,6 +439,10 @@ def _parse_txt(texto, categoria_padrao):
 
     itens = []
     for linha in linhas:
+        if len(itens) >= MAX_ITENS_EXTRATO:
+            break
+        if len(linha) > MAX_TAMANHO_LINHA:
+            continue
         m = PADRAO_LINHA_EXTRATO.match(linha)
         if not m:
             continue
@@ -431,7 +458,7 @@ def _parse_pdf(conteudo_bytes, categoria_padrao):
     if PdfReader is None:
         raise RuntimeError("Leitura de PDF requer o pacote pypdf instalado no ambiente.")
     reader = PdfReader(io.BytesIO(conteudo_bytes))
-    paginas = [page.extract_text() or "" for page in reader.pages]
+    paginas = [page.extract_text() or "" for page in reader.pages[:MAX_PDF_PAGINAS]]
     return _parse_txt("\n".join(paginas), categoria_padrao)
 
 

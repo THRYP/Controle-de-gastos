@@ -1,18 +1,23 @@
+import hashlib
 import json
+import math
 import os
 import secrets
 import sqlite3
+import threading
+import time
 import uuid
 from contextlib import contextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import wraps
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import secure_filename
 
 from extrato_parser import inferir_banco, inferir_categoria, ler_extrato
 
@@ -52,12 +57,26 @@ def _ler_int_env(nome, padrao):
         return padrao
 
 
+def _ler_bool_env(nome, padrao=False):
+    val = os.environ.get(nome)
+    if val is None or not val.strip():
+        return padrao
+    return val.strip().lower() in ("1", "true", "sim", "yes", "on")
+
+
 _carregar_env()
 
 app = Flask(__name__)
-app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
+if _ler_bool_env("TRUST_PROXY", False):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config["MAX_CONTENT_LENGTH"] = _ler_int_env("MAX_CONTENT_LENGTH_MB", 10) * 1024 * 1024
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = _ler_bool_env("SESSION_COOKIE_SECURE", False)
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=_ler_int_env("SESSION_LIFETIME_HOURS", 8))
+
+EXTENSOES_EXTRATO = {".ofx", ".qfx", ".csv", ".txt", ".pdf"}
 
 DB = _resolver_caminho_banco()
 
@@ -321,12 +340,14 @@ def mes_br(ano_mes):
 
 
 def normalizar_mes(mes_str):
-    """Valida YYYY-MM ou retorna o mês atual."""
+    """Valida YYYY-MM (entre 1970 e 2100) ou retorna o mês atual."""
     try:
-        datetime.strptime(mes_str, "%Y-%m")
-        return mes_str
+        dt = datetime.strptime((mes_str or "").strip(), "%Y-%m")
+        if ANO_MINIMO_VALIDO <= dt.year <= ANO_MAXIMO_VALIDO:
+            return dt.strftime("%Y-%m")
     except (TypeError, ValueError):
-        return date.today().strftime("%Y-%m")
+        pass
+    return date.today().strftime("%Y-%m")
 
 
 def adicionar_meses(ano_mes, delta):
@@ -343,41 +364,55 @@ def diferenca_meses(inicio, fim):
     return (a2 * 12 + m2) - (a1 * 12 + m1)
 
 
+VALOR_MAXIMO_MONETARIO = 1_000_000_000.0
+ANO_MINIMO_VALIDO = 1970
+ANO_MAXIMO_VALIDO = 2100
+
+
+def _validar_data_iso(texto, ano_min=ANO_MINIMO_VALIDO, ano_max=ANO_MAXIMO_VALIDO):
+    try:
+        dt = date.fromisoformat(texto)
+    except (TypeError, ValueError):
+        return False
+    return ano_min <= dt.year <= ano_max
+
+
 def parse_valor(texto):
-    """Converte texto monetário (com vírgula ou ponto) para float."""
+    """Converte texto monetário (com vírgula ou ponto) para float finito e seguro."""
     limpo = (texto or "").strip().replace("R$", "").replace(" ", "")
     if "," in limpo and "." in limpo:
         limpo = limpo.replace(".", "").replace(",", ".")
     else:
         limpo = limpo.replace(",", ".")
     try:
-        return float(limpo)
+        val = float(limpo)
     except ValueError:
         return None
+    if not math.isfinite(val) or abs(val) > VALOR_MAXIMO_MONETARIO:
+        return None
+    return val
 
 
 # ------------------------------------------------------------ validações ----
 def validar_lancamento(form):
     erros = []
     tipo = form.get("tipo", "")
-    categoria = form.get("categoria", "").strip() or "Geral"
+    categoria = (form.get("categoria", "").strip() or "Geral")[:60]
     data_str = form.get("data", "")
-    descricao = form.get("descricao", "").strip()
+    descricao = form.get("descricao", "").strip()[:200]
     valor = parse_valor(form.get("valor", ""))
 
     if tipo not in ("entrada", "saida"):
         erros.append("Escolha se é entrada ou saída.")
     if valor is None or valor <= 0:
         erros.append("Informe um valor maior que zero.")
-    try:
-        date.fromisoformat(data_str)
-    except ValueError:
-        erros.append("Informe uma data válida.")
+    if not _validar_data_iso(data_str):
+        erros.append(f"Informe uma data válida entre {ANO_MINIMO_VALIDO} e {ANO_MAXIMO_VALIDO}.")
 
     dados = {
         "tipo": tipo,
         "valor": form.get("valor", ""),
-        "categoria": form.get("categoria", "").strip(),
+        "categoria": form.get("categoria", "").strip()[:60],
         "data": data_str,
         "descricao": descricao,
     }
@@ -386,8 +421,8 @@ def validar_lancamento(form):
 
 def validar_cartao(form):
     erros = []
-    descricao = form.get("descricao", "").strip()
-    categoria = form.get("categoria", "").strip() or "Geral"
+    descricao = form.get("descricao", "").strip()[:200]
+    categoria = (form.get("categoria", "").strip() or "Geral")[:60]
     data_compra = form.get("data_compra", "")
     valor_total = parse_valor(form.get("valor_total", ""))
 
@@ -409,14 +444,12 @@ def validar_cartao(form):
         erros.append("O número de parcelas deve ficar entre 1 e 48.")
     if parcelas_pagas < 0 or (parcelas >= 1 and parcelas_pagas > parcelas):
         erros.append("Parcelas pagas deve estar entre 0 e o total de parcelas.")
-    try:
-        date.fromisoformat(data_compra)
-    except ValueError:
-        erros.append("Informe uma data de compra válida.")
+    if not _validar_data_iso(data_compra):
+        erros.append(f"Informe uma data de compra válida entre {ANO_MINIMO_VALIDO} e {ANO_MAXIMO_VALIDO}.")
 
     dados = {
         "descricao": descricao,
-        "categoria": form.get("categoria", "").strip(),
+        "categoria": form.get("categoria", "").strip()[:60],
         "valor_total": form.get("valor_total", ""),
         "parcelas": form.get("parcelas", "1"),
         "parcelas_pagas": form.get("parcelas_pagas", "0"),
@@ -427,7 +460,7 @@ def validar_cartao(form):
 
 def validar_meta(form):
     erros = []
-    nome = form.get("nome", "").strip()
+    nome = form.get("nome", "").strip()[:120]
     valor_alvo = parse_valor(form.get("valor_alvo", ""))
     valor_atual_raw = (form.get("valor_atual", "") or "0").strip()
     valor_atual = parse_valor(valor_atual_raw)
@@ -439,10 +472,8 @@ def validar_meta(form):
         erros.append("Informe um valor da meta maior que zero.")
     if valor_atual is None or valor_atual < 0:
         erros.append("O valor já guardado não pode ser negativo.")
-    try:
-        date.fromisoformat(prazo)
-    except ValueError:
-        erros.append("Informe um prazo válido.")
+    if not _validar_data_iso(prazo):
+        erros.append(f"Informe um prazo válido entre {ANO_MINIMO_VALIDO} e {ANO_MAXIMO_VALIDO}.")
 
     dados = {
         "nome": nome,
@@ -605,6 +636,9 @@ def calcular_evolucao_patrimonial(lancamentos, compras_enr, aportes, metas):
         meses_candidatos.append(m["criado_em"][:7])
 
     inicio_mes = min(meses_candidatos)
+    limite_antigo = adicionar_meses(hoje_mes, -120)
+    if inicio_mes < limite_antigo:
+        inicio_mes = limite_antigo
     if inicio_mes > hoje_mes:
         inicio_mes = adicionar_meses(hoje_mes, -5)
 
@@ -723,8 +757,143 @@ def calcular_previsao(lancamentos, compras_raw, mes_atual):
     }
 
 
+# -------------------------------------------- segurança: CSRF, rate limit ----
+_RATE_LIMIT_LOCK = threading.Lock()
+_RATE_LIMIT_BUCKETS = {}
+_RATE_LIMIT_MAX_CHAVES = 5000
+_RATE_LIMIT_MAX_JANELA = 900
+
+
+def _ip_cliente():
+    return (request.remote_addr or "desconhecido").strip()
+
+
+def _rate_limit_podar(agora):
+    if len(_RATE_LIMIT_BUCKETS) <= _RATE_LIMIT_MAX_CHAVES:
+        return
+    expiradas = [
+        k for k, v in _RATE_LIMIT_BUCKETS.items()
+        if not v or (agora - v[-1]) >= _RATE_LIMIT_MAX_JANELA
+    ]
+    for k in expiradas:
+        _RATE_LIMIT_BUCKETS.pop(k, None)
+    if len(_RATE_LIMIT_BUCKETS) > _RATE_LIMIT_MAX_CHAVES:
+        mais_antigas = sorted(_RATE_LIMIT_BUCKETS.items(), key=lambda kv: kv[1][-1])
+        excesso = len(_RATE_LIMIT_BUCKETS) - _RATE_LIMIT_MAX_CHAVES
+        for k, _ in mais_antigas[:excesso]:
+            _RATE_LIMIT_BUCKETS.pop(k, None)
+
+
+def _rate_limit_verificar(chave, limite, janela_seg):
+    agora = time.monotonic()
+    with _RATE_LIMIT_LOCK:
+        itens = [t for t in _RATE_LIMIT_BUCKETS.get(chave, []) if agora - t < janela_seg]
+        if itens:
+            _RATE_LIMIT_BUCKETS[chave] = itens
+        else:
+            _RATE_LIMIT_BUCKETS.pop(chave, None)
+        if len(itens) >= limite:
+            restante = max(1, int(janela_seg - (agora - itens[0])))
+            return True, restante
+        return False, 0
+
+
+def _rate_limit_registrar(chave, janela_seg):
+    agora = time.monotonic()
+    with _RATE_LIMIT_LOCK:
+        _rate_limit_podar(agora)
+        itens = [t for t in _RATE_LIMIT_BUCKETS.get(chave, []) if agora - t < janela_seg]
+        itens.append(agora)
+        _RATE_LIMIT_BUCKETS[chave] = itens
+
+
+def _rate_limit_limpar(chave):
+    with _RATE_LIMIT_LOCK:
+        _RATE_LIMIT_BUCKETS.pop(chave, None)
+
+
+def _formatar_espera(segundos):
+    if segundos < 60:
+        return f"{segundos} segundo(s)"
+    minutos = (segundos + 59) // 60
+    return f"{minutos} minuto(s)"
+
+
+def _gerar_csrf_token():
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
+def _redirect_seguro(fallback_url):
+    """Redireciona para o referrer apenas se pertencer exatamente ao mesmo host."""
+    ref = (request.referrer or "").strip()
+    if ref:
+        partes = urlsplit(ref)
+        if (
+            partes.scheme in ("", "http", "https")
+            and partes.netloc in ("", request.host)
+            and partes.path.startswith("/")
+            and not partes.path.startswith("//")
+        ):
+            destino = partes.path + (f"?{partes.query}" if partes.query else "")
+            return redirect(destino)
+    return redirect(fallback_url)
+
+
+def _assinatura_sessao(user_row):
+    """Vincula a sessão ao hash da senha/provedor atual para invalidar sessões antigas após troca de senha."""
+    base = f"{user_row['id']}:{user_row['senha_hash'] or ''}:{user_row['google_sub'] or ''}"
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()[:24]
+
+
+def _iniciar_sessao_usuario(user_id, auth_sig=""):
+    session.clear()
+    session.permanent = True
+    session["user_id"] = user_id
+    if auth_sig:
+        session["auth_sig"] = auth_sig
+    _gerar_csrf_token()
+
+
+@app.after_request
+def aplicar_cabecalhos_seguranca(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: https://*.googleusercontent.com; "
+        "font-src 'self'; "
+        "connect-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'; "
+        "frame-ancestors 'none'",
+    )
+    if request.is_secure:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if getattr(g, "usuario", None) is not None and request.endpoint != "static":
+        resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, private"
+        resp.headers["Pragma"] = "no-cache"
+    return resp
+
+
+@app.errorhandler(413)
+def erro_arquivo_muito_grande(_err):
+    limite_mb = _ler_int_env("MAX_CONTENT_LENGTH_MB", 10)
+    flash(f"O arquivo enviado ultrapassa o limite máximo permitido de {limite_mb} MB.")
+    return _redirect_seguro(url_for("importar_extrato"))
+
+
 # --------------------------------------------------- autenticação & OAuth ----
-ROTAS_PUBLICAS = {"static", "login", "admin_login", "auth_google", "auth_google_callback", "logout"}
+ROTAS_PUBLICAS = {"static", "login", "cadastro", "admin_login", "auth_google", "auth_google_callback", "logout"}
 
 
 def _google_config():
@@ -779,10 +948,20 @@ def exigir_autenticacao():
     if uid is not None:
         with conectar() as conn:
             user = conn.execute("SELECT * FROM usuarios WHERE id = ?", (uid,)).fetchone()
-        if user and user["ativo"]:
+        sig_sessao = session.get("auth_sig") or ""
+        if user and user["ativo"] and sig_sessao and secrets.compare_digest(sig_sessao, _assinatura_sessao(user)):
             g.usuario = dict(user)
         else:
             session.pop("user_id", None)
+            session.pop("auth_sig", None)
+
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        esperado = session.get("_csrf_token") or ""
+        recebido = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token") or ""
+        if not esperado or not recebido or not secrets.compare_digest(recebido, esperado):
+            if request.headers.get("X-Requested-With") == "fetch" or request.is_json:
+                return jsonify({"erro": "Token CSRF inválido ou expirado."}), 403
+            abort(403)
 
     if request.endpoint in ROTAS_PUBLICAS:
         return None
@@ -801,14 +980,116 @@ def injetar_contexto_auth():
     return {
         "usuario_atual": getattr(g, "usuario", None),
         "google_oauth_configurado": _google_oauth_configurado(),
+        "csrf_token": _gerar_csrf_token,
     }
 
 
-@app.route("/login", methods=["GET"])
+@app.route("/login", methods=["GET", "POST"])
 def login():
     if g.usuario is not None:
         return redirect(url_for("admin_painel") if g.usuario["role"] == "admin" else url_for("resumo"))
-    return render_template("login.html")
+
+    erros = []
+    email_preenchido = ""
+    status_http = 200
+    if request.method == "POST":
+        email = (request.form.get("email", "") or "").strip().lower()[:180]
+        senha = request.form.get("senha", "") or ""
+        email_preenchido = email
+        ip = _ip_cliente()
+        chave_ip = f"login:ip:{ip}"
+        chave_conta = f"login:conta:{ip}:{email}"
+
+        bloq_ip, esp_ip = _rate_limit_verificar(chave_ip, limite=15, janela_seg=300)
+        bloq_conta, esp_conta = _rate_limit_verificar(chave_conta, limite=5, janela_seg=300) if email else (False, 0)
+        if bloq_ip or bloq_conta:
+            espera = max(esp_ip, esp_conta)
+            erros.append(f"Muitas tentativas de login. Aguarde {_formatar_espera(espera)} e tente novamente.")
+            status_http = 429
+        elif not email or not senha:
+            erros.append("Informe seu e-mail e sua senha.")
+        else:
+            with conectar() as conn:
+                user = conn.execute(
+                    "SELECT * FROM usuarios WHERE LOWER(email) = ?", (email,)
+                ).fetchone()
+                if user is None or not user["senha_hash"] or not check_password_hash(user["senha_hash"], senha):
+                    _rate_limit_registrar(chave_ip, janela_seg=300)
+                    _rate_limit_registrar(chave_conta, janela_seg=300)
+                    erros.append("E-mail ou senha inválidos.")
+                elif not user["ativo"]:
+                    erros.append("Sua conta está bloqueada pelo administrador.")
+                else:
+                    _rate_limit_limpar(chave_conta)
+                    agora = datetime.now().strftime("%Y-%m-%d %H:%M")
+                    conn.execute("UPDATE usuarios SET ultimo_login = ? WHERE id = ?", (agora, user["id"]))
+                    _iniciar_sessao_usuario(user["id"], _assinatura_sessao(user))
+                    flash(f"Bem-vindo(a), {user['nome']}!")
+                    return redirect(url_for("admin_painel") if user["role"] == "admin" else url_for("resumo"))
+
+    return render_template("login.html", erros=erros, email_preenchido=email_preenchido), status_http
+
+
+@app.route("/cadastro", methods=["GET", "POST"])
+def cadastro():
+    if g.usuario is not None:
+        return redirect(url_for("admin_painel") if g.usuario["role"] == "admin" else url_for("resumo"))
+
+    erros = []
+    dados = {"nome": "", "email": ""}
+    status_http = 200
+    if request.method == "POST":
+        nome = (request.form.get("nome", "") or "").strip()[:120]
+        email = (request.form.get("email", "") or "").strip().lower()[:180]
+        senha = request.form.get("senha", "") or ""
+        confirmar_senha = request.form.get("confirmar_senha", "") or ""
+        dados = {"nome": nome, "email": email}
+        ip = _ip_cliente()
+        chave_cad = f"cadastro:ip:{ip}"
+
+        bloq_cad, esp_cad = _rate_limit_verificar(chave_cad, limite=5, janela_seg=900)
+        if bloq_cad:
+            erros.append(f"Muitos cadastros recentes a partir deste acesso. Aguarde {_formatar_espera(esp_cad)}.")
+            status_http = 429
+        else:
+            if len(nome) < 2:
+                erros.append("Informe seu nome completo (mínimo de 2 caracteres).")
+            if not email or "@" not in email or "." not in email.split("@")[-1] or " " in email:
+                erros.append("Informe um endereço de e-mail válido.")
+            if len(senha) < 6:
+                erros.append("A senha deve ter pelo menos 6 caracteres.")
+            elif len(senha) > 128:
+                erros.append("A senha deve ter no máximo 128 caracteres.")
+            elif senha != confirmar_senha:
+                erros.append("As senhas informadas não coincidem.")
+
+            if not erros:
+                with conectar() as conn:
+                    existente = conn.execute(
+                        "SELECT id FROM usuarios WHERE LOWER(email) = ?", (email,)
+                    ).fetchone()
+                    if existente is not None:
+                        erros.append("Já existe uma conta cadastrada com este e-mail.")
+                    else:
+                        agora = datetime.now().strftime("%Y-%m-%d %H:%M")
+                        senha_hash = generate_password_hash(senha)
+                        cur = conn.execute(
+                            """
+                            INSERT INTO usuarios (nome, email, senha_hash, role, provedor, ativo, criado_em, ultimo_login)
+                            VALUES (?, ?, ?, 'user', 'local', 1, ?, ?)
+                            """,
+                            (nome, email, senha_hash, agora, agora),
+                        )
+                        user_id = cur.lastrowid
+                        auth_sig = _assinatura_sessao({"id": user_id, "senha_hash": senha_hash, "google_sub": ""})
+
+                if not erros:
+                    _rate_limit_registrar(chave_cad, janela_seg=900)
+                    _iniciar_sessao_usuario(user_id, auth_sig)
+                    flash(f"Conta criada com sucesso! Bem-vindo(a), {nome}.")
+                    return redirect(url_for("resumo"))
+
+    return render_template("cadastro.html", erros=erros, dados=dados), status_http
 
 
 @app.route("/admin/login", methods=["GET", "POST"])
@@ -818,12 +1099,22 @@ def admin_login():
 
     erros = []
     email_preenchido = ""
+    status_http = 200
     if request.method == "POST":
-        email = (request.form.get("email", "") or "").strip().lower()
+        email = (request.form.get("email", "") or "").strip().lower()[:180]
         senha = request.form.get("senha", "") or ""
         email_preenchido = email
+        ip = _ip_cliente()
+        chave_ip = f"admin_login:ip:{ip}"
+        chave_conta = f"admin_login:conta:{ip}:{email}"
 
-        if not email or not senha:
+        bloq_ip, esp_ip = _rate_limit_verificar(chave_ip, limite=10, janela_seg=600)
+        bloq_conta, esp_conta = _rate_limit_verificar(chave_conta, limite=5, janela_seg=600) if email else (False, 0)
+        if bloq_ip or bloq_conta:
+            espera = max(esp_ip, esp_conta)
+            erros.append(f"Muitas tentativas de acesso administrativo. Aguarde {_formatar_espera(espera)}.")
+            status_http = 429
+        elif not email or not senha:
             erros.append("Informe o e-mail e a senha do administrador.")
         else:
             with conectar() as conn:
@@ -831,20 +1122,24 @@ def admin_login():
                     "SELECT * FROM usuarios WHERE LOWER(email) = ?", (email,)
                 ).fetchone()
                 if user is None or not user["senha_hash"] or not check_password_hash(user["senha_hash"], senha):
+                    _rate_limit_registrar(chave_ip, janela_seg=600)
+                    _rate_limit_registrar(chave_conta, janela_seg=600)
                     erros.append("Credenciais inválidas.")
                 elif user["role"] != "admin":
+                    _rate_limit_registrar(chave_ip, janela_seg=600)
+                    _rate_limit_registrar(chave_conta, janela_seg=600)
                     erros.append("Acesso restrito a contas com perfil de administrador.")
                 elif not user["ativo"]:
                     erros.append("Esta conta de administrador está bloqueada.")
                 else:
+                    _rate_limit_limpar(chave_conta)
                     agora = datetime.now().strftime("%Y-%m-%d %H:%M")
                     conn.execute("UPDATE usuarios SET ultimo_login = ? WHERE id = ?", (agora, user["id"]))
-                    session.clear()
-                    session["user_id"] = user["id"]
+                    _iniciar_sessao_usuario(user["id"], _assinatura_sessao(user))
                     flash(f"Bem-vindo(a) ao painel administrativo, {user['nome']}!")
                     return redirect(url_for("admin_painel"))
 
-    return render_template("admin_login.html", erros=erros, email_preenchido=email_preenchido)
+    return render_template("admin_login.html", erros=erros, email_preenchido=email_preenchido), status_http
 
 
 @app.route("/auth/google")
@@ -909,13 +1204,15 @@ def auth_google_callback():
             headers={"Authorization": f"Bearer {access_token}"},
         )
     except (HTTPError, URLError, ValueError, KeyError) as exc:
-        flash(f"Não foi possível autenticar com o Google: {exc}")
+        app.logger.warning("Falha na autenticação Google OAuth: %s", exc)
+        flash("Não foi possível concluir a autenticação com o Google. Tente novamente.")
         return redirect(url_for("login"))
 
-    email = (perfil.get("email") or "").strip().lower()
-    sub = (perfil.get("sub") or "").strip()
-    nome = (perfil.get("name") or "").strip() or (email.split("@")[0] if email else "Usuário Google")
-    avatar = (perfil.get("picture") or "").strip()
+    email = (perfil.get("email") or "").strip().lower()[:180]
+    sub = (perfil.get("sub") or "").strip()[:120]
+    nome = ((perfil.get("name") or "").strip() or (email.split("@")[0] if email else "Usuário Google"))[:120]
+    avatar_raw = (perfil.get("picture") or "").strip()
+    avatar = avatar_raw if avatar_raw.startswith("https://") else ""
     email_verificado = bool(perfil.get("email_verified"))
 
     if not email or not sub or not email_verificado:
@@ -928,9 +1225,15 @@ def auth_google_callback():
 
     with conectar() as conn:
         user = conn.execute(
-            "SELECT * FROM usuarios WHERE google_sub = ? OR LOWER(email) = ?",
-            (sub, email),
+            "SELECT * FROM usuarios WHERE google_sub = ?", (sub,)
         ).fetchone()
+        if user is None:
+            user = conn.execute(
+                "SELECT * FROM usuarios WHERE LOWER(email) = ?", (email,)
+            ).fetchone()
+            if user is not None and user["google_sub"] and user["google_sub"] != sub:
+                flash("Este e-mail já está vinculado a outra conta Google.")
+                return redirect(url_for("login"))
 
         if user is None:
             if not allow_signup:
@@ -946,6 +1249,7 @@ def auth_google_callback():
             )
             user_id = cur.lastrowid
             role_final = role_inicial
+            auth_sig = _assinatura_sessao({"id": user_id, "senha_hash": None, "google_sub": sub})
         else:
             if not user["ativo"]:
                 flash("Sua conta está bloqueada pelo administrador.")
@@ -964,9 +1268,9 @@ def auth_google_callback():
             )
             user_id = user["id"]
             role_final = user["role"]
+            auth_sig = _assinatura_sessao({"id": user_id, "senha_hash": user["senha_hash"], "google_sub": sub})
 
-    session.clear()
-    session["user_id"] = user_id
+    _iniciar_sessao_usuario(user_id, auth_sig)
     flash(f"Conectado com Google como {email}.")
     return redirect(url_for("admin_painel") if role_final == "admin" else url_for("resumo"))
 
@@ -974,6 +1278,7 @@ def auth_google_callback():
 @app.route("/logout", methods=["POST"])
 def logout():
     session.clear()
+    _gerar_csrf_token()
     flash("Você saiu da sua conta.")
     return redirect(url_for("login"))
 
@@ -1012,6 +1317,10 @@ def _salvar_env_chaves(atualizacoes):
 
     with open(caminho, "w", encoding="utf-8") as f:
         f.write("\n".join(novas_linhas) + "\n")
+    try:
+        os.chmod(caminho, 0o600)
+    except OSError:
+        pass
 
     for chave, valor in limpos.items():
         os.environ[chave] = valor
@@ -1064,12 +1373,18 @@ def admin_painel():
 @app.route("/admin/config-google", methods=["POST"])
 @admin_required
 def admin_config_google():
-    client_id = (request.form.get("google_client_id", "") or "").strip()
-    client_secret = (request.form.get("google_client_secret", "") or "").strip()
-    redirect_uri = (request.form.get("google_redirect_uri", "") or "").strip()
+    client_id = (request.form.get("google_client_id", "") or "").strip()[:256]
+    client_secret = (request.form.get("google_client_secret", "") or "").strip()[:256]
+    redirect_uri = (request.form.get("google_redirect_uri", "") or "").strip()[:512]
     if not client_id or not client_secret:
         flash("Informe tanto o Client ID quanto o Client Secret do Google OAuth.")
         return redirect(url_for("admin_painel"))
+
+    if redirect_uri:
+        partes = urlsplit(redirect_uri)
+        if partes.scheme not in ("http", "https") or not partes.netloc:
+            flash("A URI de redirecionamento do Google deve começar com http:// ou https://.")
+            return redirect(url_for("admin_painel"))
 
     atualizacoes = {
         "GOOGLE_CLIENT_ID": client_id,
@@ -1090,8 +1405,8 @@ def admin_usuario_novo():
     dados = {"nome": "", "email": "", "role": "user", "ativo": True}
 
     if request.method == "POST":
-        nome = (request.form.get("nome", "") or "").strip()
-        email = (request.form.get("email", "") or "").strip().lower()
+        nome = (request.form.get("nome", "") or "").strip()[:120]
+        email = (request.form.get("email", "") or "").strip().lower()[:180]
         role = request.form.get("role", "user")
         ativo = 1 if request.form.get("ativo") == "1" else 0
         senha = request.form.get("senha", "") or ""
@@ -1099,12 +1414,14 @@ def admin_usuario_novo():
 
         if not nome:
             erros.append("Informe o nome do usuário.")
-        if not email or "@" not in email:
+        if not email or "@" not in email or " " in email:
             erros.append("Informe um e-mail válido (Gmail ou corporativo).")
         if role not in ("user", "admin"):
             erros.append("Perfil inválido.")
         if role == "admin" and not senha and not email.endswith("@gmail.com"):
             erros.append("Defina uma senha para administradores locais.")
+        if senha and (len(senha) < 6 or len(senha) > 128):
+            erros.append("A senha deve ter entre 6 e 128 caracteres.")
 
         if not erros:
             with conectar() as conn:
@@ -1148,8 +1465,8 @@ def admin_usuario_editar(id):
     dados = dict(usuario)
 
     if request.method == "POST":
-        nome = (request.form.get("nome", "") or "").strip()
-        email = (request.form.get("email", "") or "").strip().lower()
+        nome = (request.form.get("nome", "") or "").strip()[:120]
+        email = (request.form.get("email", "") or "").strip().lower()[:180]
         role = request.form.get("role", "user")
         ativo = 1 if request.form.get("ativo") == "1" else 0
         nova_senha = request.form.get("senha", "") or ""
@@ -1163,10 +1480,12 @@ def admin_usuario_editar(id):
 
         if not nome:
             erros.append("Informe o nome do usuário.")
-        if not email or "@" not in email:
+        if not email or "@" not in email or " " in email:
             erros.append("Informe um e-mail válido.")
         if role not in ("user", "admin"):
             erros.append("Perfil inválido.")
+        if nova_senha and (len(nova_senha) < 6 or len(nova_senha) > 128):
+            erros.append("A nova senha deve ter entre 6 e 128 caracteres.")
         if id == g.usuario["id"] and (role != "admin" or not ativo):
             erros.append("Você não pode remover seu próprio acesso de administrador ou bloquear sua própria conta.")
 
@@ -1179,14 +1498,19 @@ def admin_usuario_editar(id):
                     erros.append("Outro usuário já utiliza este e-mail.")
                 else:
                     if nova_senha:
+                        novo_hash = generate_password_hash(nova_senha)
                         conn.execute(
                             """
                             UPDATE usuarios
                             SET nome = ?, email = ?, role = ?, ativo = ?, senha_hash = ?
                             WHERE id = ?
                             """,
-                            (nome, email, role, ativo, generate_password_hash(nova_senha), id),
+                            (nome, email, role, ativo, novo_hash, id),
                         )
+                        if id == g.usuario["id"]:
+                            session["auth_sig"] = _assinatura_sessao(
+                                {"id": id, "senha_hash": novo_hash, "google_sub": usuario["google_sub"]}
+                            )
                     else:
                         conn.execute(
                             "UPDATE usuarios SET nome = ?, email = ?, role = ?, ativo = ? WHERE id = ?",
@@ -1373,7 +1697,7 @@ def atualizar_categoria(origem, id):
     if origem not in ("conta", "cartao"):
         abort(400)
     uid = _usuario_atual_id()
-    nova_cat = request.form.get("categoria", "").strip() or "Outros"
+    nova_cat = (request.form.get("categoria", "").strip() or "Outros")[:60]
     tabela = "cartao_gastos" if origem == "cartao" else "lancamentos"
     with conectar() as conn:
         cur = conn.execute(
@@ -1385,7 +1709,7 @@ def atualizar_categoria(origem, id):
     if request.headers.get("X-Requested-With") == "fetch":
         return jsonify({"ok": True, "categoria": nova_cat})
     flash(f"Categoria atualizada para '{nova_cat}'.")
-    return redirect(request.referrer or url_for("resumo"))
+    return _redirect_seguro(url_for("resumo"))
 
 
 # ------------------------------------------------------ rotas: lançamentos ----
@@ -1435,7 +1759,7 @@ def lancamento_pagar(id):
     if request.headers.get("X-Requested-With") == "fetch":
         return jsonify({"ok": True, "pago": bool(novo_pago)})
     flash("Status de pagamento atualizado.")
-    return redirect(request.referrer or url_for("lancamentos"))
+    return _redirect_seguro(url_for("lancamentos"))
 
 
 @app.route("/novo", methods=["GET", "POST"])
@@ -1492,7 +1816,7 @@ def excluir(id):
     with conectar() as conn:
         conn.execute("DELETE FROM lancamentos WHERE id = ? AND user_id = ?", (id, uid))
     flash("Lançamento excluído.")
-    return redirect(request.referrer or url_for("lancamentos"))
+    return _redirect_seguro(url_for("lancamentos"))
 
 
 # ----------------------------------------------------------- rotas: cartão ----
@@ -1550,11 +1874,16 @@ def cartao_fatura_pagar():
     """Marca ou desmarca toda a fatura de um mês como paga."""
     uid = _usuario_atual_id()
     mes = request.form.get("mes", "").strip()
-    banco = request.form.get("banco", "").strip()
+    banco = request.form.get("banco", "").strip()[:80]
     acao = request.form.get("acao", "pagar")
-    if not mes:
+    try:
+        dt_mes = datetime.strptime(mes, "%Y-%m")
+        if not (ANO_MINIMO_VALIDO <= dt_mes.year <= ANO_MAXIMO_VALIDO):
+            raise ValueError("Ano fora da faixa")
+        mes = dt_mes.strftime("%Y-%m")
+    except ValueError:
         flash("Mês inválido.")
-        return redirect(request.referrer or url_for("cartao"))
+        return _redirect_seguro(url_for("cartao"))
 
     with conectar() as conn:
         if acao == "pagar":
@@ -1570,7 +1899,7 @@ def cartao_fatura_pagar():
             )
             flash(f"Fatura de {mes_br(mes)} reaberta.")
 
-    return redirect(request.referrer or url_for("cartao", mes=mes))
+    return _redirect_seguro(url_for("cartao", mes=mes))
 
 
 @app.route("/cartao/novo", methods=["GET", "POST"])
@@ -1663,7 +1992,7 @@ def cartao_parcela(id):
             "UPDATE cartao_gastos SET parcelas_pagas = ? WHERE id = ? AND user_id = ?",
             (pagas, id, uid),
         )
-    return redirect(request.referrer or url_for("cartao"))
+    return _redirect_seguro(url_for("cartao"))
 
 
 @app.route("/cartao/excluir/<int:id>", methods=["POST"])
@@ -1672,7 +2001,7 @@ def cartao_excluir(id):
     with conectar() as conn:
         conn.execute("DELETE FROM cartao_gastos WHERE id = ? AND user_id = ?", (id, uid))
     flash("Compra no cartão excluída.")
-    return redirect(request.referrer or url_for("cartao"))
+    return _redirect_seguro(url_for("cartao"))
 
 
 # ----------------------------------------------------- rotas: planejamento ----
@@ -1730,7 +2059,7 @@ def planejamento():
 def meta_aporte(id):
     uid = _usuario_atual_id()
     valor = parse_valor(request.form.get("valor", ""))
-    observacao = request.form.get("observacao", "").strip()
+    observacao = request.form.get("observacao", "").strip()[:200]
     if valor is None or valor <= 0:
         flash("Informe um valor de aporte maior que zero.")
         return redirect(url_for("planejamento"))
@@ -1875,28 +2204,35 @@ def importar_extrato():
     if request.method == "POST":
         arquivo = request.files.get("arquivo")
         destino = request.form.get("destino", "lancamentos")
-        banco_manual = request.form.get("banco", "").strip()
-        categoria_padrao = request.form.get("categoria_padrao", "").strip()
+        banco_manual = request.form.get("banco", "").strip()[:80]
+        categoria_padrao = request.form.get("categoria_padrao", "").strip()[:60]
         ignorar_duplicados = request.form.get("ignorar_duplicados") == "1"
 
-        if not arquivo or not arquivo.filename:
+        nome_original = (arquivo.filename or "").strip() if arquivo else ""
+        _, ext_arquivo = os.path.splitext(nome_original.lower())
+
+        if not arquivo or not nome_original:
             erros.append("Selecione um arquivo de extrato (.ofx, .csv, .txt ou .pdf).")
+        elif ext_arquivo not in EXTENSOES_EXTRATO:
+            erros.append("Formato de arquivo não permitido. Envie apenas .ofx, .qfx, .csv, .txt ou .pdf.")
         elif destino not in ("lancamentos", "cartao"):
             erros.append("Destino inválido.")
         else:
+            nome_seguro = secure_filename(nome_original) or f"extrato{ext_arquivo}"
             conteudo = arquivo.read()
             if not conteudo:
                 erros.append("O arquivo enviado está vazio.")
             else:
                 # Detectar banco automaticamente
-                banco_detectado = inferir_banco(arquivo.filename, conteudo)
+                banco_detectado = inferir_banco(nome_seguro, conteudo)
                 banco_final = banco_manual or banco_detectado
 
                 try:
-                    itens = ler_extrato(arquivo.filename, conteudo, categoria_padrao)
+                    itens = ler_extrato(nome_seguro, conteudo, categoria_padrao)
                 except Exception as exc:
+                    app.logger.warning("Erro ao ler extrato '%s': %s", nome_seguro, exc)
                     itens = []
-                    erros.append(f"Não foi possível ler o arquivo: {exc}")
+                    erros.append("Não foi possível ler o arquivo enviado. Verifique se o extrato não está corrompido ou protegido por senha.")
 
                 if not erros and not itens:
                     erros.append(
@@ -1919,7 +2255,7 @@ def importar_extrato():
                                 (
                                     uid,
                                     lote,
-                                    arquivo.filename,
+                                    nome_seguro,
                                     destino,
                                     len(lancados),
                                     ignorados,
@@ -1937,7 +2273,7 @@ def importar_extrato():
                         flash(f"Nenhum lançamento novo adicionado ({ignorados} duplicado(s) já existiam).")
 
                     resultado = {
-                        "arquivo": arquivo.filename,
+                        "arquivo": nome_seguro,
                         "destino": destino,
                         "banco": banco_final,
                         "lote": lote if lancados else None,
@@ -1986,5 +2322,5 @@ criar_banco()
 if __name__ == "__main__":
     host = os.environ.get("FLASK_HOST", "127.0.0.1").strip() or "127.0.0.1"
     port = _ler_int_env("FLASK_PORT", 5000)
-    debug = os.environ.get("FLASK_DEBUG", "true").strip().lower() in ("1", "true", "sim", "yes", "on")
+    debug = _ler_bool_env("FLASK_DEBUG", False)
     app.run(host=host, port=port, debug=debug)
