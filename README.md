@@ -79,42 +79,6 @@ Aplicação web desenvolvida em **Python + Flask + SQLite** para controle financ
 
 ---
 
-## Como Publicar no PythonAnywhere (Plano Gratuito)
-
-1. Crie uma conta gratuita em [pythonanywhere.com](https://www.pythonanywhere.com/) e abra um console **Bash**.
-2. Clone o repositório e crie o ambiente virtual:
-   ```bash
-   git clone https://github.com/THRYP/Controle-de-gastos.git
-   cd Controle-de-gastos
-   python3 -m venv venv
-   source venv/bin/activate
-   pip install -r requirements.txt
-   ```
-3. Crie o arquivo `.env` na pasta do projeto (`cp .env.exemplo .env` e edite com `nano .env`), ajustando:
-   - `FLASK_DEBUG=false`
-   - `SECRET_KEY` e `ADMIN_PASSWORD` fortes
-   - `GOOGLE_REDIRECT_URI=https://SEU_USUARIO.pythonanywhere.com/auth/google/callback`
-   - `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`
-4. No Google Cloud Console, adicione `https://SEU_USUARIO.pythonanywhere.com/auth/google/callback` em **URIs de redirecionamento autorizados**.
-5. Na aba **Web** do PythonAnywhere:
-   - Clique em **Add a new web app** → **Manual configuration** → **Python 3.x**.
-   - Em **Virtualenv**, informe `/home/SEU_USUARIO/Controle-de-gastos/venv`.
-   - Em **Static files**, mapeie URL `/static/` para `/home/SEU_USUARIO/Controle-de-gastos/static`.
-   - Edite o arquivo **WSGI configuration file** substituindo seu conteúdo para apontar para o projeto:
-     ```python
-     import os
-     import sys
-
-     path = "/home/SEU_USUARIO/Controle-de-gastos"
-     if path not in sys.path:
-         sys.path.insert(0, path)
-
-     from wsgi import application
-     ```
-   - Clique em **Reload** e acesse `https://SEU_USUARIO.pythonanywhere.com`.
-
----
-
 ## Estrutura do Projeto
 
 - `app.py` — Aplicação Flask, regras de negócio, autenticação OAuth/admin e rotas SQLite
