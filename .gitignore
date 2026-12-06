@@ -2,3 +2,7 @@ venv/
 __pycache__/
 gastos.db
 .env
+build/
+dist/
+*.spec
+entrega_faculdade/

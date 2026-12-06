@@ -4,6 +4,7 @@ import math
 import os
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 import uuid
@@ -21,7 +22,20 @@ from werkzeug.utils import secure_filename
 
 from extrato_parser import inferir_banco, inferir_categoria, ler_extrato
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if getattr(sys, "frozen", False):
+    RESOURCE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    _exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+    if os.access(_exe_dir, os.W_OK):
+        BASE_DIR = _exe_dir
+    else:
+        BASE_DIR = os.path.join(
+            os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+            "ControleDeGastos",
+        )
+        os.makedirs(BASE_DIR, exist_ok=True)
+else:
+    RESOURCE_DIR = os.path.dirname(os.path.abspath(__file__))
+    BASE_DIR = RESOURCE_DIR
 
 
 def _carregar_env(caminho=os.path.join(BASE_DIR, ".env")):
@@ -66,7 +80,11 @@ def _ler_bool_env(nome, padrao=False):
 
 _carregar_env()
 
-app = Flask(__name__)
+app = Flask(
+    __name__,
+    template_folder=os.path.join(RESOURCE_DIR, "templates"),
+    static_folder=os.path.join(RESOURCE_DIR, "static"),
+)
 if _ler_bool_env("TRUST_PROXY", False):
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)

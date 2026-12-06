@@ -1,0 +1,75 @@
+name: Build e Release Windows (.exe)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Baixar código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências e PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Gerar executável ControleDeGastos.exe
+        run: |
+          pyinstaller --noconfirm --clean --onefile ^
+            --name ControleDeGastos ^
+            --add-data "templates;templates" ^
+            --add-data "static;static" ^
+            --hidden-import pypdf ^
+            desktop.py
+        shell: cmd
+
+      - name: Empacotar ZIP portável com instruções
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release_pkg | Out-Null
+          Copy-Item dist\ControleDeGastos.exe release_pkg\ControleDeGastos.exe
+          @"
+          Controle de Gastos — Versão Portável (Windows)
+          ==============================================
+
+          Como usar:
+          1. Extraia esta pasta para o local desejado (ex.: Documentos ou Área de Trabalho).
+          2. Dê um duplo clique em ControleDeGastos.exe.
+          3. O navegador será aberto automaticamente em http://127.0.0.1:5000/login.
+          4. Clique em "Criar conta gratuita" para começar.
+
+          Seus dados ficam salvos localmente no arquivo gastos.db na mesma pasta do programa.
+          Mantenha a janela preta aberta enquanto utiliza o sistema; feche-a para encerrar.
+          "@ | Set-Content -Encoding UTF8 release_pkg\LEIA-ME.txt
+          Compress-Archive -Path release_pkg\* -DestinationPath ControleDeGastos-Windows.zip -Force
+
+      - name: Publicar Release no GitHub
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Controle de Gastos ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ### 📥 Download Rápido (Windows — sem precisar instalar Python)
+
+            1. Baixe **`ControleDeGastos-Windows.zip`** (ou direto **`ControleDeGastos.exe`**) abaixo em **Assets**.
+            2. Extraia e dê um duplo clique em **`ControleDeGastos.exe`**.
+            3. O aplicativo abre automaticamente no seu navegador — basta clicar em **Criar conta gratuita** e usar!
+
+            > Todos os seus dados ficam salvos localmente no seu computador (`gastos.db`), com proteção CSRF, senhas criptografadas e abas interativas no Resumo Geral.
+          files: |
+            ControleDeGastos-Windows.zip
+            dist/ControleDeGastos.exe
